@@ -1,12 +1,7 @@
-from splinter import Browser
 from bs4 import BeautifulSoup
 import time
 from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
 from datetime import datetime
-import pandas as pd
 from urllib.parse import urlparse, parse_qs
 
 def remove_dollar(word):
@@ -45,45 +40,42 @@ def BananaRepublicScraper(row):
     #Extract the page source and parse it
     html = driver.page_source
     soup = BeautifulSoup(html, 'html.parser')
+    main_div = soup.find("div", id="main-content")
 
-    #Find all elements with data-testid='grid-root'
-    parent_grid_root = soup.find("section")
-    grid_roots = parent_grid_root.find_all("div", {'spacing': '0'})  # Adjust selector based on actual structure
+    #Each individual Item on the Banana Republic Site
+    cards = main_div.find_all("div", class_='plp_product-card')
  
 
     data_list = []
     skipped_rows = 0
-    for grid_root in grid_roots:
+    for card in cards:
         #Initial try statement to pull data, if it doens't work, it doesn't add it to the dataframe
         try:
+            # Has deal is automatically set to try, turns to false if it can find the two span elements
             has_deal = True
-            title = grid_root.find("a", class_='css-31l7gp').text
-            url = grid_root.find('a', href=True)['href']
-            # Parse the URL
-            parsed_url = urlparse(url)
-            # Extract query parameters
-            query_params = parse_qs(parsed_url.query)
 
-            # Get the values for product id
-            pid = query_params.get('pid', [None])[0]
-            #Other Initial pulling data, if their is no product-price__strike, that means there is no deal on that specific frame, so it will do an exception
+            #gets the Title and the Product ID from the element
+            title = card.find("h3").text
+            pid = card.get("id").strip('product')
+
+            # Two different Spans for the prices pulled
             try:
-                old_price = grid_root.find('span', class_= 'product-price__strike').text
-                new_price = grid_root.find('span', class_= 'product-price__highlight--br').text
+                old_price = card.find('span', class_='fds__core-web-original-price').text
+                new_price = card.find('span', class_='fds__core-web-price-small').text
 
                 #This exception is created because their was No Deal found so old price and new price are the same
             except:
                 has_deal = False
-                old_price = grid_root.find('span').text
+                old_price = card.find('span', class_='fds__core-web-price-small').text
                 new_price = old_price
+
+            # Gets Deal info and math
             new_price = remove_dollar(new_price)
             old_price = remove_dollar(old_price)
             dollars_off = round((old_price - new_price),2)
             percent_off = round(((dollars_off / old_price) * 100), 2)
-            image = grid_root.find('img')
-            if(image):
-                image_url = 'https://bananarepublic.gap.com' + image['src']
-            
+
+            #Organizes it as a dictionary
             data = {'Title':title, 
                     'Original Price':old_price, 
                     'Discounted Price':new_price,
@@ -94,12 +86,12 @@ def BananaRepublicScraper(row):
                     'category_id':row['category_id'], 
                     'Brand':row['brand_id'],
                     'person_id':row['person_id'],
-                    'date':today_date, 
-                    'url':url,
-                    'image_url':image_url}
+                    'date':today_date,
+                   }
             data_list.append(data)
         #This exception is created because their was a general data error
-        except:
+        except Exception as e:
+            print(e)
             skipped_rows += 1
     print(f"Number of skipped rows in {skipped_rows}")
     #Close the browser
